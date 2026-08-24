@@ -15,6 +15,7 @@
 #endif
 
 #include "audio_player.h"
+#include "automation.h"
 #include "controller.h"
 #include "decoder.h"
 #include "demuxer.h"
@@ -92,6 +93,7 @@ struct scrcpy {
 #endif
     };
     struct sc_timeout timeout;
+    struct sc_automation automation;
 };
 
 #ifdef _WIN32
@@ -357,6 +359,19 @@ scrcpy(struct scrcpy_options *options) {
     bool timeout_initialized = false;
     bool timeout_started = false;
     bool disconnected = false;
+    bool automation_initialized = false;
+
+    struct sc_automation_params automation_params;
+    enum sc_automation_env_status automation_status =
+        sc_automation_parse_env(&automation_params);
+    if (automation_status == SC_AUTOMATION_ENV_INVALID) {
+        return SCRCPY_EXIT_FAILURE;
+    }
+    bool automation_enabled = automation_status == SC_AUTOMATION_ENV_ENABLED;
+    if (automation_enabled) {
+        options->video = true;
+        options->control = true;
+    }
 
     struct sc_acksync *acksync = NULL;
 
@@ -431,6 +446,14 @@ scrcpy(struct scrcpy_options *options) {
     };
     if (!sc_server_init(&s->server, &params, &cbs, NULL)) {
         return SCRCPY_EXIT_FAILURE;
+    }
+
+    if (automation_enabled) {
+        if (!sc_automation_init(&s->automation, &automation_params)) {
+            LOGE("[automation] Could not initialize frame sink");
+            goto end;
+        }
+        automation_initialized = true;
     }
 
 #ifdef _WIN32
@@ -546,6 +569,7 @@ scrcpy(struct scrcpy_options *options) {
     }
 
     bool needs_video_decoder = options->video_playback;
+    needs_video_decoder |= automation_enabled;
     bool needs_audio_decoder = options->audio_playback;
 #ifdef HAVE_V4L2
     needs_video_decoder |= !!options->v4l2_device;
@@ -554,6 +578,11 @@ scrcpy(struct scrcpy_options *options) {
         sc_decoder_init(&s->video_decoder, "video");
         sc_packet_source_add_sink(&s->video_demuxer.packet_source,
                                   &s->video_decoder.packet_sink);
+        if (automation_enabled) {
+            sc_frame_source_add_sink(
+                &s->video_decoder.frame_source,
+                sc_automation_get_frame_sink(&s->automation));
+        }
     }
     if (needs_audio_decoder) {
         sc_decoder_init(&s->audio_decoder, "audio");
@@ -903,6 +932,14 @@ aoa_complete:
         }
     }
 
+    if (automation_enabled) {
+        assert(controller);
+        if (!sc_automation_start(&s->automation, controller)) {
+            LOGE("[automation] Could not start automation bridge");
+            goto end;
+        }
+    }
+
     ret = event_loop(s, options->window);
 
     // Reject all new runnables, and execute the pending ones now
@@ -912,6 +949,11 @@ aoa_complete:
     disconnected = ret == SCRCPY_EXIT_DISCONNECTED;
 
 end:
+    /* Stop and join the IPC thread before the controller can be stopped or
+     * destroyed. It may still be constructing a control message. */
+    if (automation_initialized) {
+        sc_automation_stop(&s->automation);
+    }
     if (timeout_started) {
         sc_timeout_stop(&s->timeout);
     }
@@ -968,6 +1010,10 @@ end:
 
     if (audio_demuxer_started) {
         sc_demuxer_join(&s->audio_demuxer);
+    }
+
+    if (automation_initialized) {
+        sc_automation_destroy(&s->automation);
     }
 
 #ifdef HAVE_V4L2

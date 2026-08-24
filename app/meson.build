@@ -6,6 +6,9 @@ src = [
     'src/adb/adb_tunnel.c',
     'src/audio_player.c',
     'src/audio_regulator.c',
+    'src/automation.c',
+    'src/automation_ipc.c',
+    'src/automation_sink.c',
     'src/cli.c',
     'src/clock.c',
     'src/compat.c',
@@ -129,6 +132,8 @@ dependencies = [
     dependency('libswresample', static: static),
     dependency('sdl3', version: '>= 3.2.0', static: static),
 ]
+
+dependencies += dependency('libswscale', static: static)
 
 if v4l2_support
     dependencies += dependency('libavdevice', static: static)
@@ -284,6 +289,24 @@ if get_option('buildtype') == 'debug'
         ]],
         ['test_vector', [
             'tests/test_vector.c',
+        ]],
+    ]
+
+    tests += [
+        ['test_automation_sink', [
+            'tests/test_automation_sink.c',
+            'src/automation_sink.c',
+            'src/util/log.c',
+            'src/util/thread.c',
+            'src/util/tick.c',
+        ]],
+        ['test_automation_ipc', [
+            'tests/test_automation_ipc.c',
+            'src/automation_ipc.c',
+            'src/util/log.c',
+            'src/util/net.c',
+            'src/util/thread.c',
+            'src/util/tick.c',
         ]],
     ]
 

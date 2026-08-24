@@ -23,11 +23,13 @@ fi
 mkdir -p "$BUILD_DIR/$PROJECT_DIR"
 cd "$BUILD_DIR/$PROJECT_DIR"
 
-if [[ -d "$DIRNAME" ]]
+if [[ -f "$DIRNAME/ffbuild/config.mak" ]] \
+        && grep -q '^CONFIG_SWSCALE=yes$' "$DIRNAME/ffbuild/config.mak"
 then
     echo "'$PWD/$DIRNAME' already exists, not reconfigured"
     cd "$DIRNAME"
 else
+    rm -rf "$DIRNAME"
     mkdir "$DIRNAME"
     cd "$DIRNAME"
 
@@ -51,7 +53,7 @@ else
         --extra-cflags="-O2 -fPIC"
         --disable-programs
         --disable-doc
-        --disable-swscale
+        --enable-swscale
         --disable-avfilter
         --disable-network
         --disable-everything
