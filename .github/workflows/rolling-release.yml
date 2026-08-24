@@ -1,0 +1,692 @@
+name: Rolling automation release
+
+run-name: Build latest from ${{ github.ref_name }} @ ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scrcpy-custom-latest
+  cancel-in-progress: false
+
+env:
+  # $VERSION is used by release scripts
+  VERSION: latest
+
+jobs:
+  validate-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the custom branch
+        run: |
+          if [[ "$GITHUB_REF_NAME" != custom ]]
+          then
+              echo "This workflow must be run from the custom branch." >&2
+              exit 1
+          fi
+
+  test-scrcpy-server:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    env:
+      GRADLE: gradle  # use native gradle instead of ./gradlew in scripts
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Test scrcpy-server
+        run: release/test_server.sh
+
+  build-scrcpy-server:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    env:
+      GRADLE: gradle  # use native gradle instead of ./gradlew in scripts
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Build
+        run: release/build_server.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: scrcpy-server
+          path: release/work/build-server/server/scrcpy-server
+          retention-days: 1
+
+  test-build-scrcpy-server-without-gradle:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Build without gradle
+        run: server/build_without_gradle.sh
+
+  test-client:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+        # Same as build-linux-x86_64
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y meson ninja-build nasm ffmpeg libavcodec-dev \
+             libavdevice-dev libavformat-dev libavutil-dev libswresample-dev \
+             libusb-1.0-0 libusb-1.0-0-dev libv4l-dev \
+             libasound2-dev libpulse-dev \
+             libaudio-dev libfribidi-dev libjack-dev libsndio-dev libx11-dev libxext-dev \
+             libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+             libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \
+             libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev \
+             libpipewire-0.3-dev libwayland-dev libdecor-0-dev liburing-dev
+
+        # SDL3 is not available in Ubuntu yet
+      - name: Install SDL3
+        run: |
+          app/deps/sdl.sh linux native shared
+
+      - name: Test
+        run: |
+          export PKG_CONFIG_PATH="$PWD"/app/deps/work/install/linux-native-shared/lib/pkgconfig
+          export LD_LIBRARY_PATH="$PWD"/app/deps/work/install/linux-native-shared/lib
+          release/test_client.sh
+
+  build-linux-x86_64:
+    needs: validate-source
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check architecture
+        run: |
+            arch=$(uname -m)
+            if [[ "$arch" != x86_64 ]]
+            then
+                echo "Unexpected architecture: $arch" >&2
+                exit 1
+            fi
+
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+        # https://wiki.libsdl.org/SDL3/README-linux#build-dependencies
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y meson ninja-build nasm ffmpeg libavcodec-dev \
+             libavdevice-dev libavformat-dev libavutil-dev libswresample-dev \
+             libusb-1.0-0 libusb-1.0-0-dev libv4l-dev \
+             libasound2-dev libpulse-dev \
+             libaudio-dev libfribidi-dev libjack-dev libsndio-dev libx11-dev libxext-dev \
+             libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+             libxkbcommon-dev libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev \
+             libegl1-mesa-dev libdbus-1-dev libibus-1.0-dev libudev-dev libthai-dev \
+             libpipewire-0.3-dev libwayland-dev libdecor-0-dev liburing-dev
+
+      - name: Build
+        run: release/build_linux.sh x86_64
+
+      - name: Smoke test
+        run: release/work/build-linux-x86_64/dist/scrcpy --version
+
+      # upload-artifact does not preserve permissions
+      - name: Tar
+        run: |
+            cd release/work/build-linux-x86_64
+            mkdir dist-tar
+            cd dist-tar
+            tar -C .. -cvf dist.tar.gz dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-linux-x86_64-intermediate
+          path: release/work/build-linux-x86_64/dist-tar/
+          retention-days: 1
+
+  build-win32:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y meson ninja-build nasm \
+             mingw-w64 mingw-w64-tools libz-mingw-w64-dev
+
+      - name: Build
+        run: release/build_windows.sh 32
+
+      # upload-artifact does not preserve permissions
+      - name: Tar
+        run: |
+            cd release/work/build-win32
+            mkdir dist-tar
+            cd dist-tar
+            tar -C .. -cvf dist.tar.gz dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-win32-intermediate
+          path: release/work/build-win32/dist-tar/
+          retention-days: 1
+
+  build-win64:
+    needs: validate-source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: |
+          sudo apt update
+          sudo apt install -y meson ninja-build nasm \
+             mingw-w64 mingw-w64-tools libz-mingw-w64-dev
+
+      - name: Build
+        run: release/build_windows.sh 64
+
+      # upload-artifact does not preserve permissions
+      - name: Tar
+        run: |
+            cd release/work/build-win64
+            mkdir dist-tar
+            cd dist-tar
+            tar -C .. -cvf dist.tar.gz dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-win64-intermediate
+          path: release/work/build-win64/dist-tar/
+          retention-days: 1
+
+  build-macos-aarch64:
+    needs: validate-source
+    runs-on: macos-latest
+    steps:
+      - name: Check architecture
+        run: |
+            arch=$(uname -m)
+            if [[ "$arch" != arm64 ]]
+            then
+                echo "Unexpected architecture: $arch" >&2
+                exit 1
+            fi
+
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: |
+            brew install meson nasm libiconv zlib automake autoconf libtool
+
+      - name: Build
+        env:
+          # the default Xcode (and macOS SDK) version can be found at
+          # <https://github.com/actions/runner-images/blob/main/images/macos/macos-15-Readme.md#xcode>
+          #
+          # then the minimal supported deployment target of that macOS SDK can be found at
+          # <https://developer.apple.com/support/xcode/#minimum-requirements>
+          MACOSX_DEPLOYMENT_TARGET: 10.13
+        run: release/build_macos.sh aarch64
+
+      - name: Smoke test
+        run: release/work/build-macos-aarch64/dist/scrcpy --version
+
+      # upload-artifact does not preserve permissions
+      - name: Tar
+        run: |
+            cd release/work/build-macos-aarch64
+            mkdir dist-tar
+            cd dist-tar
+            tar -C .. -cvf dist.tar.gz dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-macos-aarch64-intermediate
+          path: release/work/build-macos-aarch64/dist-tar/
+          retention-days: 1
+
+  build-macos-x86_64:
+    needs: validate-source
+    runs-on: macos-15-intel
+    steps:
+      - name: Check architecture
+        run: |
+            arch=$(uname -m)
+            if [[ "$arch" != x86_64 ]]
+            then
+                echo "Unexpected architecture: $arch" >&2
+                exit 1
+            fi
+
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Install dependencies
+        run: brew install meson nasm libiconv zlib automake
+             # autoconf and libtool are already installed on macos-13
+
+      - name: Build
+        env:
+          # the default Xcode (and macOS SDK) version can be found at
+          # <https://github.com/actions/runner-images/blob/main/images/macos/macos-13-Readme.md#xcode>
+          #
+          # then the minimal supported deployment target of that macOS SDK can be found at
+          # <https://developer.apple.com/support/xcode/#minimum-requirements>
+          MACOSX_DEPLOYMENT_TARGET: 10.13
+        run: release/build_macos.sh x86_64
+
+      - name: Smoke test
+        run: release/work/build-macos-x86_64/dist/scrcpy --version
+
+      # upload-artifact does not preserve permissions
+      - name: Tar
+        run: |
+            cd release/work/build-macos-x86_64
+            mkdir dist-tar
+            cd dist-tar
+            tar -C .. -cvf dist.tar.gz dist/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-macos-x86_64-intermediate
+          path: release/work/build-macos-x86_64/dist-tar/
+          retention-days: 1
+
+  package-linux-x86_64:
+    needs:
+      - build-scrcpy-server
+      - build-linux-x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download scrcpy-server
+        uses: actions/download-artifact@v8
+        with:
+          name: scrcpy-server
+          path: release/work/build-server/server/
+
+      - name: Download build-linux-x86_64
+        uses: actions/download-artifact@v8
+        with:
+          name: build-linux-x86_64-intermediate
+          path: release/work/build-linux-x86_64/dist-tar/
+
+      # upload-artifact does not preserve permissions
+      - name: Detar
+        run: |
+            cd release/work/build-linux-x86_64
+            tar xf dist-tar/dist.tar.gz
+
+      - name: Package
+        run: release/package_client.sh linux-x86_64 tar.gz
+
+      - name: Upload release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-x86_64
+          path: release/output/
+          retention-days: 1
+
+  package-win32:
+    needs:
+      - build-scrcpy-server
+      - build-win32
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download scrcpy-server
+        uses: actions/download-artifact@v8
+        with:
+          name: scrcpy-server
+          path: release/work/build-server/server/
+
+      - name: Download build-win32
+        uses: actions/download-artifact@v8
+        with:
+          name: build-win32-intermediate
+          path: release/work/build-win32/dist-tar/
+
+      # upload-artifact does not preserve permissions
+      - name: Detar
+        run: |
+            cd release/work/build-win32
+            tar xf dist-tar/dist.tar.gz
+
+      - name: Package
+        run: release/package_client.sh win32 zip
+
+      - name: Upload release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-win32
+          path: release/output/
+          retention-days: 1
+
+  package-win64:
+    needs:
+      - build-scrcpy-server
+      - build-win64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download scrcpy-server
+        uses: actions/download-artifact@v8
+        with:
+          name: scrcpy-server
+          path: release/work/build-server/server/
+
+      - name: Download build-win64
+        uses: actions/download-artifact@v8
+        with:
+          name: build-win64-intermediate
+          path: release/work/build-win64/dist-tar/
+
+      # upload-artifact does not preserve permissions
+      - name: Detar
+        run: |
+            cd release/work/build-win64
+            tar xf dist-tar/dist.tar.gz
+
+      - name: Package
+        run: release/package_client.sh win64 zip
+
+      - name: Upload release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-win64
+          path: release/output
+          retention-days: 1
+
+  package-macos-aarch64:
+    needs:
+      - build-scrcpy-server
+      - build-macos-aarch64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download scrcpy-server
+        uses: actions/download-artifact@v8
+        with:
+          name: scrcpy-server
+          path: release/work/build-server/server/
+
+      - name: Download build-macos-aarch64
+        uses: actions/download-artifact@v8
+        with:
+          name: build-macos-aarch64-intermediate
+          path: release/work/build-macos-aarch64/dist-tar/
+
+      # upload-artifact does not preserve permissions
+      - name: Detar
+        run: |
+            cd release/work/build-macos-aarch64
+            tar xf dist-tar/dist.tar.gz
+
+      - name: Package
+        run: release/package_client.sh macos-aarch64 tar.gz
+
+      - name: Upload release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-aarch64
+          path: release/output/
+          retention-days: 1
+
+  package-macos-x86_64:
+    needs:
+      - build-scrcpy-server
+      - build-macos-x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download scrcpy-server
+        uses: actions/download-artifact@v8
+        with:
+          name: scrcpy-server
+          path: release/work/build-server/server/
+
+      - name: Download build-macos
+        uses: actions/download-artifact@v8
+        with:
+          name: build-macos-x86_64-intermediate
+          path: release/work/build-macos-x86_64/dist-tar/
+
+      # upload-artifact does not preserve permissions
+      - name: Detar
+        run: |
+            cd release/work/build-macos-x86_64
+            tar xf dist-tar/dist.tar.gz
+
+      - name: Package
+        run: release/package_client.sh macos-x86_64 tar.gz
+
+      - name: Upload release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-macos-x86_64
+          path: release/output/
+          retention-days: 1
+
+  test-windows-packages:
+    needs:
+      - package-win32
+      - package-win64
+    runs-on: windows-latest
+    steps:
+      - name: Download win32 release
+        uses: actions/download-artifact@v8
+        with:
+          name: release-win32
+          path: release/win32
+
+      - name: Download win64 release
+        uses: actions/download-artifact@v8
+        with:
+          name: release-win64
+          path: release/win64
+
+      - name: Smoke test packaged executables
+        shell: pwsh
+        run: |
+          Expand-Archive release/win32/scrcpy-win32-latest.zip smoke/win32
+          Expand-Archive release/win64/scrcpy-win64-latest.zip smoke/win64
+          & "$PWD/smoke/win32/scrcpy-win32-latest/scrcpy.exe" --version
+          & "$PWD/smoke/win64/scrcpy-win64-latest/scrcpy.exe" --version
+
+  release:
+    needs:
+      - build-scrcpy-server
+      - package-linux-x86_64
+      - package-win32
+      - package-win64
+      - package-macos-aarch64
+      - package-macos-x86_64
+      - test-windows-packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Download scrcpy-server
+        uses: actions/download-artifact@v8
+        with:
+          name: scrcpy-server
+          path: release/work/build-server/server/
+
+      - name: Download release-linux-x86_64
+        uses: actions/download-artifact@v8
+        with:
+          name: release-linux-x86_64
+          path: release/output/
+
+      - name: Download release-win32
+        uses: actions/download-artifact@v8
+        with:
+          name: release-win32
+          path: release/output/
+
+      - name: Download release-win64
+        uses: actions/download-artifact@v8
+        with:
+          name: release-win64
+          path: release/output/
+
+      - name: Download release-macos-aarch64
+        uses: actions/download-artifact@v8
+        with:
+          name: release-macos-aarch64
+          path: release/output/
+
+      - name: Download release-macos-x86_64
+        uses: actions/download-artifact@v8
+        with:
+          name: release-macos-x86_64
+          path: release/output/
+
+      - name: Package server
+        run: release/package_server.sh
+
+      - name: Generate checksums
+        run: release/generate_checksums.sh
+
+      - name: Verify release archives
+        run: |
+          set -e
+          cd release/output
+          sha256sum -c SHA256SUMS.txt
+          tar -tzf scrcpy-linux-x86_64-latest.tar.gz | grep -q '^scrcpy-linux-x86_64-latest/scrcpy$'
+          tar -tzf scrcpy-linux-x86_64-latest.tar.gz | grep -q '^scrcpy-linux-x86_64-latest/scrcpy-server$'
+          tar -tzf scrcpy-linux-x86_64-latest.tar.gz | grep -q '^scrcpy-linux-x86_64-latest/adb$'
+          tar -tzf scrcpy-linux-x86_64-latest.tar.gz | grep -q '^scrcpy-linux-x86_64-latest/LICENSE$'
+          tar -tzf scrcpy-linux-x86_64-latest.tar.gz | grep -q '^scrcpy-linux-x86_64-latest/NOTICE$'
+          tar -tzf scrcpy-macos-aarch64-latest.tar.gz | grep -q '^scrcpy-macos-aarch64-latest/scrcpy$'
+          tar -tzf scrcpy-macos-aarch64-latest.tar.gz | grep -q '^scrcpy-macos-aarch64-latest/scrcpy-server$'
+          tar -tzf scrcpy-macos-aarch64-latest.tar.gz | grep -q '^scrcpy-macos-aarch64-latest/adb$'
+          tar -tzf scrcpy-macos-aarch64-latest.tar.gz | grep -q '^scrcpy-macos-aarch64-latest/LICENSE$'
+          tar -tzf scrcpy-macos-aarch64-latest.tar.gz | grep -q '^scrcpy-macos-aarch64-latest/NOTICE$'
+          tar -tzf scrcpy-macos-x86_64-latest.tar.gz | grep -q '^scrcpy-macos-x86_64-latest/scrcpy$'
+          tar -tzf scrcpy-macos-x86_64-latest.tar.gz | grep -q '^scrcpy-macos-x86_64-latest/scrcpy-server$'
+          tar -tzf scrcpy-macos-x86_64-latest.tar.gz | grep -q '^scrcpy-macos-x86_64-latest/adb$'
+          tar -tzf scrcpy-macos-x86_64-latest.tar.gz | grep -q '^scrcpy-macos-x86_64-latest/LICENSE$'
+          tar -tzf scrcpy-macos-x86_64-latest.tar.gz | grep -q '^scrcpy-macos-x86_64-latest/NOTICE$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/scrcpy.exe$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/scrcpy-server$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/adb.exe$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/AdbWinApi.dll$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/AdbWinUsbApi.dll$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/LICENSE.txt$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/NOTICE.txt$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -q '^scrcpy-win32-latest/SDL3.dll$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -Eq '^scrcpy-win32-latest/avcodec-[0-9]+\.dll$'
+          unzip -Z1 scrcpy-win32-latest.zip | grep -Eq '^scrcpy-win32-latest/swscale-[0-9]+\.dll$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/scrcpy.exe$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/scrcpy-server$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/adb.exe$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/AdbWinApi.dll$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/AdbWinUsbApi.dll$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/LICENSE.txt$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/NOTICE.txt$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -q '^scrcpy-win64-latest/SDL3.dll$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -Eq '^scrcpy-win64-latest/avcodec-[0-9]+\.dll$'
+          unzip -Z1 scrcpy-win64-latest.zip | grep -Eq '^scrcpy-win64-latest/swscale-[0-9]+\.dll$'
+
+          server_hash=$(sha256sum scrcpy-server-latest | cut -d' ' -f1)
+          test "$(tar -xOf scrcpy-linux-x86_64-latest.tar.gz scrcpy-linux-x86_64-latest/scrcpy-server | sha256sum | cut -d' ' -f1)" = "$server_hash"
+          test "$(tar -xOf scrcpy-macos-aarch64-latest.tar.gz scrcpy-macos-aarch64-latest/scrcpy-server | sha256sum | cut -d' ' -f1)" = "$server_hash"
+          test "$(tar -xOf scrcpy-macos-x86_64-latest.tar.gz scrcpy-macos-x86_64-latest/scrcpy-server | sha256sum | cut -d' ' -f1)" = "$server_hash"
+          test "$(unzip -p scrcpy-win32-latest.zip scrcpy-win32-latest/scrcpy-server | sha256sum | cut -d' ' -f1)" = "$server_hash"
+          test "$(unzip -p scrcpy-win64-latest.zip scrcpy-win64-latest/scrcpy-server | sha256sum | cut -d' ' -f1)" = "$server_hash"
+
+      - name: Move the rolling tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/latest" >/dev/null 2>&1
+          then
+              gh api --method PATCH \
+                  "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" \
+                  -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+              gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                  -f ref='refs/tags/latest' -f sha="$GITHUB_SHA" >/dev/null
+          fi
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/release-notes.md" <<EOF
+          Unofficial rolling build of the custom scrcpy automation fork.
+
+          - Commit: \`$GITHUB_SHA\`
+          - Branch: \`$GITHUB_REF_NAME\`
+          - Upstream base: scrcpy v4.1
+          - Built: $(date -u +'%Y-%m-%dT%H:%M:%SZ')
+
+          This build is unsigned. Verify downloaded files with \`SHA256SUMS.txt\`.
+          EOF
+
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1
+          then
+              gh release edit latest --repo "$GITHUB_REPOSITORY" \
+                  --title 'Latest automation build' \
+                  --notes-file "$RUNNER_TEMP/release-notes.md" \
+                  --prerelease
+          else
+              gh release create latest --repo "$GITHUB_REPOSITORY" \
+                  --verify-tag \
+                  --title 'Latest automation build' \
+                  --notes-file "$RUNNER_TEMP/release-notes.md" \
+                  --prerelease
+          fi
+
+          gh release upload latest release/output/* \
+              --repo "$GITHUB_REPOSITORY" --clobber
