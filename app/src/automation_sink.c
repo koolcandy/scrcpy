@@ -76,7 +76,9 @@ automation_sink_push(struct sc_frame_sink *frame_sink, const AVFrame *frame) {
     sc_mutex_lock(&sink->lifecycle_mutex);
     if (sink->stopped) {
         sc_mutex_unlock(&sink->lifecycle_mutex);
-        return false;
+        // The automation consumer has stopped. Drop subsequent frames without
+        // propagating a decoder failure during shutdown.
+        return true;
     }
 
     if (frame_bytes > sink->capacity) {

@@ -93,6 +93,16 @@ main(void) {
                                        &size));
     assert(size == sizeof(pixels2));
 
+    struct sc_automation_sink stopped_sink;
+    assert(sc_automation_sink_init(&stopped_sink));
+    assert(stopped_sink.frame_sink.ops->open(&stopped_sink.frame_sink, NULL,
+                                             &session));
+    sc_automation_sink_interrupt(&stopped_sink);
+    set_bgr_frame(frame, 2, 2, pixels2);
+    assert(stopped_sink.frame_sink.ops->push(&stopped_sink.frame_sink, frame));
+    stopped_sink.frame_sink.ops->close(&stopped_sink.frame_sink);
+    sc_automation_sink_destroy(&stopped_sink);
+
     av_frame_free(&frame);
     sink.frame_sink.ops->close(&sink.frame_sink);
     sc_automation_sink_destroy(&sink);

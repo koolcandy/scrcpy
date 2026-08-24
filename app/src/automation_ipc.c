@@ -222,7 +222,11 @@ automation_ipc_thread(void *userdata) {
                     if (!send_error(ipc->socket, "command_too_long")) {
                         return 0;
                     }
-                } else if (line_len) {
+                } else if (!line_len) {
+                    if (!send_error(ipc->socket, "invalid_command")) {
+                        return 0;
+                    }
+                } else {
                     struct sc_automation_command command;
                     if (!sc_automation_parse_command(line, line_len,
                                                      &command)) {
