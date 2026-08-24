@@ -3,6 +3,11 @@
 source for the project. Do not download releases from random websites, even if
 their name contains `scrcpy`.**
 
+> [!IMPORTANT]
+> This repository is an unofficial scrcpy automation fork.
+> Fork-specific changes and protocol documentation are available in
+> [FORK.md](FORK.md).
+
 # scrcpy (v4.1)
 
 <img src="app/data/scrcpy.svg" width="128" height="128" alt="scrcpy" align="right" />

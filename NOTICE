@@ -1,0 +1,14 @@
+This repository is an unofficial derivative of scrcpy, based on upstream
+scrcpy v4.1 from https://github.com/Genymobile/scrcpy.
+
+Copyright (C) 2018 Genymobile
+Copyright (C) 2018-2026 Romain Vimont
+
+The custom branch contains modifications for an opt-in localhost TCP automation
+bridge, BGR24 frame capture, cross-platform socket handling, release packaging,
+and related tests. Modified source files and release commits are maintained by
+koolcandy for use by AutoDelta and other local Python automation clients.
+
+This derivative work remains distributed under the Apache License, Version 2.0.
+The full license text is included in LICENSE. This project is not affiliated
+with or endorsed by Genymobile.
