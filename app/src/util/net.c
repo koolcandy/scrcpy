@@ -1,6 +1,7 @@
 #include "net.h"
 
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -132,7 +133,17 @@ net_socket(void) {
     sc_socket sock = wrap(raw_sock);
     if (sock == SC_SOCKET_NONE) {
         net_perror("socket");
+        return SC_SOCKET_NONE;
     }
+#ifdef SO_NOSIGPIPE
+    int no_sigpipe = 1;
+    if (setsockopt(raw_sock, SOL_SOCKET, SO_NOSIGPIPE, &no_sigpipe,
+                   sizeof(no_sigpipe)) == -1) {
+        net_perror("setsockopt(SO_NOSIGPIPE)");
+        net_close(sock);
+        return SC_SOCKET_NONE;
+    }
+#endif
     return sock;
 }
 
@@ -218,7 +229,11 @@ net_recv_all(sc_socket socket, void *buf, size_t len) {
 ssize_t
 net_send(sc_socket socket, const void *buf, size_t len) {
     sc_raw_socket raw_sock = unwrap(socket);
+#ifdef MSG_NOSIGNAL
+    return send(raw_sock, buf, len, MSG_NOSIGNAL);
+#else
     return send(raw_sock, buf, len, 0);
+#endif
 }
 
 ssize_t
@@ -226,6 +241,11 @@ net_send_all(sc_socket socket, const void *buf, size_t len) {
     size_t copied = 0;
     while (len > 0) {
         ssize_t w = net_send(socket, buf, len);
+#ifndef _WIN32
+        if (w == -1 && errno == EINTR) {
+            continue;
+        }
+#endif
         if (w == -1) {
             return copied ? (ssize_t) copied : -1;
         }
