@@ -9,7 +9,6 @@
 #include "adb/adb_device.h"
 #include "adb/adb_parser.h"
 #include "util/env.h"
-#include "util/file.h"
 #include "util/log.h"
 #include "util/process_intr.h"
 #include "util/str.h"
@@ -36,24 +35,11 @@ sc_adb_init(void) {
         return true;
     }
 
-#if !defined(PORTABLE) || defined(_WIN32)
     adb_executable = strdup("adb");
     if (!adb_executable) {
         LOG_OOM();
         return false;
     }
-#else
-    // For portable builds, use the absolute path to the adb executable
-    // in the same directory as scrcpy (except on Windows, where "adb"
-    // is sufficient)
-    adb_executable = sc_file_get_local_path("adb");
-    if (!adb_executable) {
-        // Error already logged
-        return false;
-    }
-
-    LOGD("Using adb (portable): %s", adb_executable);
-#endif
 
     return true;
 }

@@ -20,14 +20,12 @@ cd .. # root project dir
 
 WINXX_BUILD_DIR="$WORK_DIR/build-$WINXX"
 
-app/deps/adb_windows.sh
 app/deps/sdl.sh $WINXX cross shared
 app/deps/dav1d.sh $WINXX cross shared
 app/deps/ffmpeg.sh $WINXX cross shared
 app/deps/libusb.sh $WINXX cross shared
 
 DEPS_INSTALL_DIR="$PWD/app/deps/work/install/$WINXX-cross-shared"
-ADB_INSTALL_DIR="$PWD/app/deps/work/install/adb-windows"
 
 # Never fall back to system libs
 unset PKG_CONFIG_PATH
@@ -41,8 +39,7 @@ meson setup "$WINXX_BUILD_DIR" \
     --buildtype=release \
     --strip \
     -Db_lto=true \
-    -Dcompile_server=false \
-    -Dportable=true
+    -Dcompile_server=false
 ninja -C "$WINXX_BUILD_DIR"
 
 # Group intermediate outputs into a 'dist' directory
@@ -55,4 +52,3 @@ cp app/data/open_a_terminal_here.bat "$WINXX_BUILD_DIR/dist/"
 cp LICENSE "$WINXX_BUILD_DIR/dist/LICENSE.txt"
 cp NOTICE "$WINXX_BUILD_DIR/dist/NOTICE.txt"
 cp "$DEPS_INSTALL_DIR"/bin/*.dll "$WINXX_BUILD_DIR/dist/"
-cp -r "$ADB_INSTALL_DIR"/. "$WINXX_BUILD_DIR/dist/"

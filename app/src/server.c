@@ -32,23 +32,12 @@ get_server_path(void) {
         return server_path;
     }
 
-#ifndef PORTABLE
     LOGD("Using server: " SC_SERVER_PATH_DEFAULT);
     server_path = strdup(SC_SERVER_PATH_DEFAULT);
     if (!server_path) {
         LOG_OOM();
         return NULL;
     }
-#else
-    server_path = sc_file_get_local_path(SC_SERVER_FILENAME);
-    if (!server_path) {
-        LOGE("Could not get local file path, "
-             "using " SC_SERVER_FILENAME " from current directory");
-        return strdup(SC_SERVER_FILENAME);
-    }
-
-    LOGD("Using server (portable): %s", server_path);
-#endif
 
     return server_path;
 }

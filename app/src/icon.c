@@ -36,21 +36,12 @@ get_icon_path(const char *filename) {
         return icon_path;
     }
 
-#ifndef PORTABLE
     icon_path = sc_file_build_path(SCRCPY_DEFAULT_ICON_DIR, filename);
     if (!icon_path) {
         LOG_OOM();
         return NULL;
     }
     LOGD("Using icon: %s", icon_path);
-#else
-    icon_path = sc_file_get_local_path(filename);
-    if (!icon_path) {
-        LOGE("Could not get icon path");
-        return NULL;
-    }
-    LOGD("Using icon (portable): %s", icon_path);
-#endif
 
     return icon_path;
 }
